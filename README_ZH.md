@@ -57,3 +57,9 @@
 ```sh
 python export_ris.py P001 P002 --output reading.ris
 ```
+
+可重复传入 `--index-year` 选择多个索引年份，`--domain` 精确匹配 `bibliography.json` 的主领域或相关领域。证据等级从低到高依次为 `title`、`abstract`、`fulltext`。筛选会在编号选择后同时生效，保留原有顺序。若无匹配结果，已有文件会保持不变。
+
+```sh
+python export_ris.py --index-year 2026 --min-evidence abstract --domain "可信机器学习" --output filtered.ris
+```
