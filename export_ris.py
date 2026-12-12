@@ -1,6 +1,7 @@
-"""Export the local paper catalog in RIS format for reference managers."""
+"""Export the local paper catalog in RIS or BibTeX format for reference managers."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 
@@ -27,10 +28,39 @@ def format_reference(paper):
     return "\n".join([*lines, "ER  -", ""])
 
 
+TEX_ESCAPES = {
+    **{ch: "\\" + ch for ch in "#$%&_{}"},
+    "\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+}
+
+
+def tex_text(value):
+    return "".join(TEX_ESCAPES.get(ch, ch) for ch in " ".join(value.splitlines()))
+
+
+def format_bibtex(paper):
+    url = paper["source_url"]
+    domains = dict.fromkeys([paper["primary_domain"], *paper["related_domains"]])
+    fields = [
+        ("title", "{" + tex_text(paper["title"]) + "}"),
+        ("url", url),
+        ("keywords", tex_text(", ".join(domains))),
+        ("note", f'Catalog index year: {paper["index_year"]}. Evidence: {paper["evidence_level"]}.'),
+    ]
+    arxiv = re.fullmatch(r"https?://arxiv\.org/abs/(\d{4}\.\d{4,5}(?:v\d+)?)", url)
+    doi = re.fullmatch(r"https?://doi\.org/(10\.\d{4,9}/[^?#\s]+)", url)
+    if arxiv:
+        fields += [("archivePrefix", "arXiv"), ("eprint", arxiv.group(1))]
+    if doi:
+        fields.append(("doi", doi.group(1)))
+    lines = [f"  {key} = {{{value}}}" for key, value in fields]
+    return "@misc{" + paper["paper_id"] + ",\n" + ",\n".join(lines) + "\n}\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ids", nargs="*", help="catalog IDs in export order (default: entire catalog)")
-    parser.add_argument("--output", type=Path, required=True, help="destination .ris file")
+    parser.add_argument("--output", type=Path, required=True, help="destination .ris or .bib file")
     parser.add_argument("--index-year", type=int, action="append", help="catalog year (repeat for multiple years)")
     parser.add_argument("--domain", help="exact primary or related domain label from bibliography.json")
     parser.add_argument("--min-evidence", choices=EVIDENCE, default="title", help="minimum evidence level")
@@ -39,8 +69,9 @@ def main():
         args.domain = args.domain.strip()
         if not args.domain:
             parser.error("--domain cannot be blank")
-    if args.output.suffix.lower() != ".ris":
-        parser.error("--output must name a .ris file")
+    formatter = {".ris": format_reference, ".bib": format_bibtex}.get(args.output.suffix.lower())
+    if formatter is None:
+        parser.error("--output must name a .ris or .bib file")
     catalog = json.loads(Path(__file__).with_name("bibliography.json").read_text(encoding="utf-8"))
     if args.ids:
         by_id = {paper["paper_id"].casefold(): paper for paper in catalog}
@@ -53,11 +84,11 @@ def main():
                if matches(paper, args.index_year, args.domain, args.min_evidence)]
     if not catalog:
         parser.error("no papers match the selected filters")
-    references = "\n".join(format_reference(paper) for paper in catalog)
+    references = "\n".join(formatter(paper) for paper in catalog)
     try:
         args.output.write_text(references, encoding="utf-8")
     except OSError as exc:
-        parser.error(f"cannot write RIS file: {exc}")
+        parser.error(f"cannot write export file: {exc}")
 
 
 if __name__ == "__main__":

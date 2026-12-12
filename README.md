@@ -65,3 +65,11 @@ To narrow a reading list, repeat `--index-year` for any of several catalog years
 ```sh
 python export_ris.py --index-year 2026 --min-evidence abstract --domain "可信机器学习" --output filtered.ris
 ```
+
+## BibTeX export
+
+Choose a `.bib` destination to reuse the same IDs, filters and ordering. UTF-8 entries preserve title case, domain keywords and source URLs. Canonical DOI links and numeric arXiv abstract links also supply identifiers. Keys are local to this catalog. Check authors and publication dates at the source before citing. The index year appears only in a note.
+
+```sh
+python export_ris.py --output reading.bib --min-evidence fulltext
+```

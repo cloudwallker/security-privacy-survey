@@ -62,6 +62,36 @@ class RisExportTests(unittest.TestCase):
                 self.assertEqual(failed.returncode, 2)
                 self.assertEqual(target.read_bytes(), before)
 
+    def test_bibtex_selection_and_identifiers(self):
+        catalog = json.loads((ROOT / "bibliography.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / "papers.BIB"
+            ids = [p["paper_id"] for p in reversed(catalog)]
+            command = [sys.executable, str(ROOT / "export_ris.py"), "--output", str(target)]
+            subprocess.run([*command, "--min-evidence", "fulltext", *ids, *ids[:1]],
+                           check=True, cwd=temp)
+            result = target.read_text(encoding="utf-8")
+            keys = [line[6:-1] for line in result.splitlines() if line.startswith("@misc{")]
+            self.assertEqual(keys, [p["paper_id"] for p in reversed(catalog)
+                                    if p["evidence_level"] == "fulltext"])
+            self.assertNotIn("  year = ", result)
+            self.assertIn("  note = {Catalog index year:", result)
+
+    def test_tex_literals_and_metadata(self):
+        import runpy
+        formatter = runpy.run_path(str(ROOT / "export_ris.py"))["format_bibtex"]
+        paper = dict(paper_id="P001", title="AI & R_{2}\n100% #", index_year=2026,
+                     evidence_level="title", primary_domain="X", related_domains=["X", "Y"],
+                     source_url="https://arxiv.org/abs/2401.00001v2")
+        result = formatter(paper)
+        self.assertIn(r"title = {{AI \& R\_\{2\} 100\% \#}}", result)
+        self.assertIn("keywords = {X, Y}", result)
+        self.assertIn("eprint = {2401.00001v2}", result)
+        self.assertIn("archivePrefix = {arXiv}", result)
+        paper["source_url"] = "https://doi.org/10.1000/foo_bar"
+        self.assertIn("doi = {10.1000/foo_bar}", formatter(paper))
+        self.assertNotIn("eprint =", formatter(paper))
+
     def test_missing_output_directory_is_a_cli_error(self):
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "missing" / "subset.ris"
